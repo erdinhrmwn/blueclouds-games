@@ -123,12 +123,12 @@ function viewOf(id: string): CardView {
   const label = card.kind === 'number' ? String(card.value) : LABELS[card.kind]
 
   if (card.suit === null) {
-    return { label, name: capitalize(card.kind) }
+    return { id, label, name: capitalize(card.kind) }
   }
 
   const word = card.kind === 'number' ? label : capitalize(card.kind)
 
-  return { label, name: `${capitalize(card.suit)} ${word}`, suit: card.suit }
+  return { id, label, name: `${capitalize(card.suit)} ${word}`, suit: card.suit }
 }
 
 const BY = new Map([

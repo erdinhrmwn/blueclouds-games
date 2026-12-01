@@ -2,7 +2,8 @@
   import { must } from 'contracts/must'
   import dayjs from 'dayjs'
   import durationPlugin from 'dayjs/plugin/duration'
-  import type { CardView, Step } from '#lib/replay.ts'
+  import { cardArt } from '#lib/card-art.ts'
+  import type { Step } from '#lib/replay.ts'
 
   dayjs.extend(durationPlugin)
 
@@ -27,6 +28,7 @@
   // The page shows the replay only for a log with steps.
   const step = $derived(must(steps[Math.min(at, last)], 'replay step'))
   const table = $derived(step.state)
+  const pileArt = $derived(table?.pileTop ? cardArt(table.game, table.pileTop.id) : null)
   const flagged = $derived(steps.filter((step) => step.mismatch).length)
   /** Lives a seat starts with in Bust 31: the most anyone has at the first state, for the pips. */
   const startLives = $derived.by(() => {
@@ -63,28 +65,12 @@
     return `+${minutes}:${elapsed.format('ss')}`
   }
 
-  /** Cloudburst suits, in the colours of the game's cards. */
+  /** Cloudburst suits as text, in the colours of the game's cards. */
   const SUIT_TONES: Record<string, string> = {
-    sun: 'border-t-amber-500 text-amber-800',
-    rain: 'border-t-sky-600 text-sky-800',
-    wind: 'border-t-emerald-600 text-emerald-800',
-    storm: 'border-t-violet-600 text-violet-800',
-  }
-
-  /** How a card reads on a mini card: suits in their colour, minus cards in red, words smaller. */
-  const cardTone = (card: CardView) => {
-    const suit = card.suit ? `border-t-4 ${SUIT_TONES[card.suit] ?? ''}` : ''
-    const isWord = card.label.length > 2
-
-    if (card.label.startsWith('-')) {
-      return 'text-danger'
-    }
-
-    if (isWord) {
-      return `${suit} text-[0.625rem] leading-tight ${card.suit ? '' : 'text-felt'}`
-    }
-
-    return suit
+    sun: 'text-amber-800',
+    rain: 'text-sky-800',
+    wind: 'text-emerald-800',
+    storm: 'text-violet-800',
   }
 
   const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
@@ -251,7 +237,15 @@
           </div>
           <div class="rounded-lg border border-line px-4 py-3">
             <dt class="text-sm text-muted">Pile</dt>
-            <dd class="mt-1 text-xl font-semibold">{table.pileTop?.name ?? 'Empty'}</dd>
+            <dd class="mt-1 flex items-center gap-2 text-xl font-semibold">
+              {#if pileArt}<img
+                  class="h-14 w-10 rounded-[0.3rem] shadow-sm"
+                  src={pileArt}
+                  alt=""
+                  draggable="false"
+                />{/if}
+              {table.pileTop?.name ?? 'Empty'}
+            </dd>
             <dd class="text-xs text-muted tabular-nums">{table.deckCount} left in the deck</dd>
           </div>
         </dl>
@@ -291,13 +285,20 @@
               {#if seat.hand.length}
                 <ul class="mt-3 flex flex-wrap gap-1.5" aria-label="Hand of {nameOf(seat.seat)}">
                   {#each seat.hand as card, index (index)}
+                    {@const art = cardArt(table.game, card.id)}
+                    <!-- The game's own card art (contracts/cards); the label only for a card without art. -->
                     <li
-                      class="grid h-12 w-9 place-items-center rounded-md border border-line bg-surface text-center text-sm font-semibold shadow-xs {cardTone(
-                        card,
-                      )}"
+                      class="grid h-14 w-10 place-items-center overflow-hidden rounded-[0.3rem] text-[0.625rem] font-semibold shadow-sm {art
+                        ? ''
+                        : 'border border-line bg-surface'}"
+                      role="img"
                       aria-label={card.name}
                     >
-                      {card.label}
+                      {#if art}
+                        <img class="size-full" src={art} alt="" draggable="false" />
+                      {:else}
+                        {card.label}
+                      {/if}
                     </li>
                   {/each}
                 </ul>

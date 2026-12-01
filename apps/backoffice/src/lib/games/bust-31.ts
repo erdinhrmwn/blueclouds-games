@@ -111,7 +111,7 @@ function cardOf(id: string): ReplayCard {
 function viewOf(id: string): CardView {
   const label = cardOf(id).label
 
-  return { label, name: label }
+  return { id, label, name: label }
 }
 
 const BY = new Map([

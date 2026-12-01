@@ -105,7 +105,7 @@
 }
 
 /*
- * Back of a card. Each game's table sets --card-back to its own back (static/cards/<game>/back.svg,
+ * Back of a card. Each game's table sets --card-back to its own back (contracts/cards/<game>/back.svg,
  * which draws its own paper border); anywhere else it is oxblood with a diamond lattice.
  */
 @utility card-back {
@@ -123,13 +123,13 @@
 
 /* A game table's own card back, for its deck, dealt cards and win cascade. */
 @utility table-back-bust-31 {
-  --card-back: url('/cards/bust-31/back.svg');
+  --card-back: url('@cards/bust-31/back.svg');
   --card-back-size: 100% 100%;
   --card-back-border: 0;
 }
 
 @utility table-back-cloudburst {
-  --card-back: url('/cards/cloudburst/back.svg');
+  --card-back: url('@cards/cloudburst/back.svg');
   --card-back-size: 100% 100%;
   --card-back-border: 0;
 }

@@ -21,8 +21,12 @@ export interface ReplaySeat {
   name: string | null
 }
 
-/** A card on the replay table. `name` is the full name for screen readers ("Rain 4"); `suit` only in suited games. */
+/**
+ * A card on the replay table: its id (for its art, see card-art.ts), a short `label` when there is no art, the full
+ * `name` for screen readers ("Rain 4"), and `suit` only in suited games.
+ */
 export interface CardView {
+  id: string
   label: string
   name: string
   suit?: string

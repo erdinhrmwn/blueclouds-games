@@ -181,7 +181,7 @@ describe('Cloudburst replay', () => {
     const afterTempest = tableOf(steps[1]!.state, 'cloudburst')
     expect(afterTempest.turnSeat).toBe(4)
     expect(afterTempest.follow).toBe('rain')
-    expect(afterTempest.pileTop).toEqual({ label: '+4', name: 'Tempest' })
+    expect(afterTempest.pileTop).toEqual({ id: 'tempest-0', label: '+4', name: 'Tempest' })
     // The Gust's last card went to the next seat although the log names no card.
     expect(tableOf(steps[3]!.state, 'cloudburst').seats[1]!.hand.map((card) => card.name)).toEqual([
       'Sun 1',

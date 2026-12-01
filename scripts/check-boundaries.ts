@@ -16,8 +16,13 @@ const IMPORT =
   /(?:^|[\s;])(import|export)(\s+type)?\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g
 const TYPE_ONLY_ALLOWED = new Set(['platform/rpc'])
 
-/** Backoffice copies of platform functions (Erdin chose copies over an internal API): they must stay the same. */
+/** Backoffice copies of platform and web functions (Erdin chose copies over an internal API): they must stay the same. */
 const COPIES = [
+  {
+    copy: 'apps/backoffice/src/lib/card-art.ts',
+    source: 'apps/web/src/lib/card-art.ts',
+    names: ['cardArt', 'cardBack'],
+  },
   {
     copy: 'apps/backoffice/src/lib/server/coins.ts',
     source: 'apps/platform/src/services/coins.ts',

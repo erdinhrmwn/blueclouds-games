@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { must } from 'contracts/must'
   import type { Card } from 'contracts/rooms/bust-31'
+  import { cardArt } from '#lib/card-art.ts'
 
   interface Props {
     card: Card
@@ -21,9 +23,8 @@
     double: 'next player plays 2 cards',
   }
 
-  /** The card faces are drawn in FigCraft (design/blueclouds.figcraft) and exported to static/cards. */
-  const face = $derived(card.kind === 'number' ? `n${card.value}` : card.kind)
-  const src = $derived(`/cards/bust-31/${face}.svg`)
+  /** The card faces are drawn in FigCraft (design/blueclouds.figcraft), shared in contracts/cards. */
+  const src = $derived(must(cardArt('bust-31', card.id), `art of ${card.id}`))
   const spoken = $derived(card.kind === 'number' ? `plus ${card.value}` : SPOKEN[card.kind])
 </script>
 

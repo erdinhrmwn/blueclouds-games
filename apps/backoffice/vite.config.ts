@@ -5,6 +5,10 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  resolve: {
+    // Card art lives in contracts/cards, shared by the game and the backoffice (see lib/card-art.ts).
+    alias: { '@cards': fileURLToPath(new URL('../../contracts/cards', import.meta.url)) },
+  },
   plugins: [
     tailwindcss(),
     sveltekit({

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { must } from 'contracts/must'
   import type { Card } from 'contracts/rooms/cloudburst'
+  import { cardArt } from '#lib/card-art.ts'
   import { SUIT_NAME } from './suits.ts'
 
   interface Props {
@@ -26,22 +28,8 @@
   }: Props = $props()
 
   const WORD = { calm: 'Calm', swirl: 'Swirl', gust: 'Gust', downpour: 'Downpour +2' } as const
-  /** Card art file names where they differ from the card's kind. */
-  const FILE: Partial<Record<Card['kind'], string>> = { downpour: 'draw' }
-
-  /** The card faces are drawn in FigCraft (design/blueclouds.figcraft) and exported to static/cards. */
-  const face = $derived.by(() => {
-    if (card.suit === null) {
-      return card.kind
-    }
-
-    if (card.kind === 'number') {
-      return `${card.suit}-${card.value}`
-    }
-
-    return `${card.suit}-${FILE[card.kind] ?? card.kind}`
-  })
-  const src = $derived(`/cards/cloudburst/${face}.svg`)
+  /** The card faces are drawn in FigCraft (design/blueclouds.figcraft), shared in contracts/cards. */
+  const src = $derived(must(cardArt('cloudburst', card.id), `art of ${card.id}`))
 
   /** What a screen reader says: "Sun 7", "Rain Gust", "Rainbow" or "Tempest +4". */
   const spoken = $derived.by(() => {
