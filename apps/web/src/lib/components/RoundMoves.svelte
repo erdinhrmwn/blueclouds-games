@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { cardFace, type RoundEvent } from '#lib/rounds.ts'
+  import type { RoundEvent } from '#lib/rounds.ts'
   import { clock } from '#lib/when.ts'
   import { z } from 'zod'
+  import CardChip from './CardChip.svelte'
 
   /**
    * Everything that happened in a closed round, from its move log: the hands dealt and every move after, with
@@ -136,23 +137,13 @@
   const lines = $derived(events.map(lineOf).filter((line): line is Line => line !== null))
 </script>
 
-{#snippet chip(id: string)}
-  {@const face = cardFace(game, id)}
-  <span
-    class="flex h-9 w-[1.625rem] shrink-0 items-center justify-center rounded bg-paper font-display text-[13px] font-black shadow-chip {face.ink}"
-    aria-label={face.spoken}
-  >
-    {face.mark}
-  </span>
-{/snippet}
-
 {#if hands.length}
   <section aria-labelledby="hands-title">
     <div class="flex items-center justify-between gap-3">
       <h3 id="hands-title" class="label">Hands dealt</h3>
       {#if pileStart}
         <span class="flex items-center gap-2 text-xs text-paper/55">
-          Pile starts on {@render chip(pileStart)}
+          Pile starts on <CardChip {game} id={pileStart} />
         </span>
       {/if}
     </div>
@@ -167,7 +158,7 @@
           </span>
           <span class="flex min-w-0 flex-wrap gap-1.5">
             {#each hand.cards as id (id)}
-              {@render chip(id)}
+              <CardChip {game} {id} />
             {/each}
           </span>
         </li>
@@ -175,8 +166,7 @@
     </ul>
     {#if game === 'cloudburst'}
       <p class="mt-2 text-xs text-paper/55">
-        C Calm skips the next player, S Swirl flips direction, G Gust gives a card, ✦ Rainbow picks
-        a suit.
+        Calm skips the next player, Swirl flips direction, Gust gives a card, Rainbow picks a suit.
       </p>
     {/if}
   </section>
@@ -198,7 +188,7 @@
             {line.what}
           </span>
           {#if line.card}
-            {@render chip(line.card)}
+            <CardChip {game} id={line.card} />
           {:else}
             <span class="w-[1.625rem] shrink-0" aria-hidden="true"></span>
           {/if}

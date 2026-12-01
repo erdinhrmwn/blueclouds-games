@@ -9,9 +9,9 @@
   let { size = 'md' }: Props = $props()
 
   const SAMPLE = [
-    { id: 's1', kind: 'number', value: 7 },
-    { id: 's2', kind: 'minus', value: -5 },
-    { id: 's3', kind: 'reverse', value: 0 },
+    { id: 'n7-0', kind: 'number', value: 7 },
+    { id: 'm-0', kind: 'minus', value: -5 },
+    { id: 'r-0', kind: 'reverse', value: 0 },
   ] as const
 </script>
 

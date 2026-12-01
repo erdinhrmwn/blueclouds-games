@@ -10,10 +10,10 @@
   let { size = 'md' }: Props = $props()
 
   const SAMPLE: Card[] = [
-    { id: 's1', kind: 'number', suit: 'rain', value: 4 },
-    { id: 's2', kind: 'number', suit: 'rain', value: 5 },
-    { id: 's3', kind: 'gust', suit: 'wind', value: 0 },
-    { id: 's4', kind: 'rainbow', suit: null, value: 0 },
+    { id: 'rain-4-0', kind: 'number', suit: 'rain', value: 4 },
+    { id: 'rain-5-0', kind: 'number', suit: 'rain', value: 5 },
+    { id: 'wind-gust-0', kind: 'gust', suit: 'wind', value: 0 },
+    { id: 'rainbow-0', kind: 'rainbow', suit: null, value: 0 },
   ]
 </script>
 

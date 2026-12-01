@@ -3,6 +3,7 @@
   import { BURST_AT } from 'contracts/rooms/cloudburst'
   import { cardFace } from '#lib/rounds.ts'
   import { z } from 'zod'
+  import CardChip from './CardChip.svelte'
 
   /**
    * What happened in a closed round, from the game's own summary (rounds.ts in the game server). Bust 31: who
@@ -46,7 +47,8 @@
   }
 
   const bust = $derived(game === 'bust-31' && result.seat !== undefined ? result : null)
-  const card = $derived(bust ? cardFace(game, String(bust.card)) : null)
+  const bustCard = $derived(bust ? String(bust.card) : null)
+  const card = $derived(bustCard ? cardFace(game, bustCard) : null)
 
   const tone = $derived.by(() => {
     if (bust) {
@@ -65,7 +67,7 @@
     const out = Number(result.out)
     const played = events.filter((event) => event.type === 'play' && event.seat === out).at(-1)
 
-    return played?.data?.card ? cardFace(game, String(played.data.card)) : null
+    return played?.data?.card ? String(played.data.card) : null
   })
 
   /** Cloudburst: every seat with the cards it was left with this round and its points so far, fewest first. */
@@ -85,14 +87,9 @@
 </script>
 
 <div class="rounded-lg border p-4 {tone}">
-  {#if bust && card}
+  {#if bust && bustCard && card}
     <div class="flex items-center gap-4">
-      <span
-        class="flex h-14 w-10 shrink-0 items-center justify-center rounded-md bg-paper font-display text-2xl font-black shadow-chip {card.ink}"
-        aria-label="Card, {card.spoken}"
-      >
-        {card.mark}
-      </span>
+      <CardChip {game} id={bustCard} label="Card, {card.spoken}" size="lg" />
       <div class="min-w-0">
         <p class="font-display text-lg font-bold text-paper">{name(bust.seat)} busted</p>
         <p class="text-xs text-paper/65">
@@ -107,12 +104,7 @@
   {:else if standings}
     <div class="flex items-center gap-4">
       {#if lastCard}
-        <span
-          class="flex h-14 w-10 shrink-0 items-center justify-center rounded-md bg-paper font-display text-2xl font-black shadow-chip {lastCard.ink}"
-          aria-label="Card, {lastCard.spoken}"
-        >
-          {lastCard.mark}
-        </span>
+        <CardChip {game} id={lastCard} label="Card, {cardFace(game, lastCard).spoken}" size="lg" />
       {/if}
       <div class="min-w-0">
         <p class="font-display text-lg font-bold text-paper">{name(result.out)} went out first</p>
