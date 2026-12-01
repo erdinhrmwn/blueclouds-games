@@ -111,6 +111,8 @@ Choices checked in the same simulation:
 
 `by` is `player`, `timeout`, `away` or `bot`, as in Bust 31. Card ids say what the card is (`sun-5-1` = Sun 5, copy 1; `rain-calm-0`; `rainbow-2`).
 
+The backoffice replays this log (`apps/backoffice/src/lib/games/cloudburst.ts`) and flags any step where its own count disagrees. A Gust that empties the hand ends the round before `gave` is logged; the replay knows the card from the one left in hand.
+
 ## Score in the match report
 
 Each seat's final points go in the report's per-seat `score` (game-defined, see [match-schema.md](../../architecture/match-schema.md)). Rankings always use `placement`; the backoffice labels the column from the game's row in `games` ("Points").

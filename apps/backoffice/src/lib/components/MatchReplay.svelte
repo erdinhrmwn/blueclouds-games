@@ -2,7 +2,7 @@
   import { must } from 'contracts/must'
   import dayjs from 'dayjs'
   import durationPlugin from 'dayjs/plugin/duration'
-  import type { Step } from '#lib/replay.ts'
+  import type { CardView, Step } from '#lib/replay.ts'
 
   dayjs.extend(durationPlugin)
 
@@ -28,13 +28,13 @@
   const step = $derived(must(steps[Math.min(at, last)], 'replay step'))
   const table = $derived(step.state)
   const flagged = $derived(steps.filter((step) => step.mismatch).length)
-  /** Lives a seat starts with: the most anyone has at the first state, for the pips. */
-  const startLives = $derived(
-    Math.max(
-      1,
-      ...(steps.find((step) => step.state)?.state?.seats.map((seat) => seat.lives) ?? [1]),
-    ),
-  )
+  /** Lives a seat starts with in Bust 31: the most anyone has at the first state, for the pips. */
+  const startLives = $derived.by(() => {
+    const first = steps.find((step) => step.state)?.state
+    const lives = first?.game === 'bust-31' ? first.seats.map((seat) => seat.lives) : []
+
+    return Math.max(1, ...lives)
+  })
 
   /** The timeline cut into rounds; steps before the first deal sit under round 0 ("Setup"). */
   const rounds = $derived.by(() => {
@@ -63,18 +63,31 @@
     return `+${minutes}:${elapsed.format('ss')}`
   }
 
-  /** How a card label reads on a mini card: minus cards in red, words smaller. */
-  const cardTone = (card: string) => {
-    if (card.startsWith('-')) {
+  /** Cloudburst suits, in the colours of the game's cards. */
+  const SUIT_TONES: Record<string, string> = {
+    sun: 'border-t-amber-500 text-amber-800',
+    rain: 'border-t-sky-600 text-sky-800',
+    wind: 'border-t-emerald-600 text-emerald-800',
+    storm: 'border-t-violet-600 text-violet-800',
+  }
+
+  /** How a card reads on a mini card: suits in their colour, minus cards in red, words smaller. */
+  const cardTone = (card: CardView) => {
+    const suit = card.suit ? `border-t-4 ${SUIT_TONES[card.suit] ?? ''}` : ''
+    const isWord = card.label.length > 2
+
+    if (card.label.startsWith('-')) {
       return 'text-danger'
     }
 
-    if (Number.isNaN(Number(card))) {
-      return 'text-[0.625rem] leading-tight text-felt'
+    if (isWord) {
+      return `${suit} text-[0.625rem] leading-tight ${card.suit ? '' : 'text-felt'}`
     }
 
-    return ''
+    return suit
   }
+
+  const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
   const goTo = (index: number) => {
     at = Math.min(last, Math.max(0, index))
@@ -197,21 +210,38 @@
 
       {#if table}
         <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div class="col-span-2 rounded-lg border border-line px-4 py-3">
-            <dt class="text-sm text-muted">Total</dt>
-            <dd class="mt-1 flex items-baseline gap-1.5">
-              <span class="text-3xl font-semibold tracking-tight tabular-nums">{table.total}</span>
-              <span class="text-sm text-muted">of {table.limit}</span>
-            </dd>
-            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
-              <div
-                class="h-full rounded-full {table.total >= table.limit - 3
-                  ? 'bg-danger'
-                  : 'bg-felt'}"
-                style:width="{Math.min(100, Math.max(0, (table.total / table.limit) * 100))}%"
-              ></div>
+          {#if table.game === 'bust-31'}
+            <div class="col-span-2 rounded-lg border border-line px-4 py-3">
+              <dt class="text-sm text-muted">Total</dt>
+              <dd class="mt-1 flex items-baseline gap-1.5">
+                <span class="text-3xl font-semibold tracking-tight tabular-nums">{table.total}</span
+                >
+                <span class="text-sm text-muted">of {table.limit}</span>
+              </dd>
+              <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+                <div
+                  class="h-full rounded-full {table.total >= table.limit - 3
+                    ? 'bg-danger'
+                    : 'bg-felt'}"
+                  style:width="{Math.min(100, Math.max(0, (table.total / table.limit) * 100))}%"
+                ></div>
+              </div>
             </div>
-          </div>
+          {:else}
+            <div class="col-span-2 rounded-lg border border-line px-4 py-3">
+              <dt class="text-sm text-muted">Follow</dt>
+              <dd
+                class="mt-1 text-3xl font-semibold tracking-tight {table.follow
+                  ? (SUIT_TONES[table.follow] ?? '')
+                  : ''}"
+              >
+                {table.follow ? capitalize(table.follow) : 'Any'}
+              </dd>
+              <dd class="text-xs text-muted">
+                Same suit, a number one up or down, or the same action. Ends at {table.burstAt} points.
+              </dd>
+            </div>
+          {/if}
           <div class="rounded-lg border border-line px-4 py-3">
             <dt class="text-sm text-muted">Round</dt>
             <dd class="mt-1 text-xl font-semibold tabular-nums">{table.round}</dd>
@@ -221,7 +251,7 @@
           </div>
           <div class="rounded-lg border border-line px-4 py-3">
             <dt class="text-sm text-muted">Pile</dt>
-            <dd class="mt-1 text-xl font-semibold">{table.pileTop ?? 'Empty'}</dd>
+            <dd class="mt-1 text-xl font-semibold">{table.pileTop?.name ?? 'Empty'}</dd>
             <dd class="text-xs text-muted tabular-nums">{table.deckCount} left in the deck</dd>
           </div>
         </dl>
@@ -229,7 +259,7 @@
         <ul class="grid gap-3 sm:grid-cols-2" aria-label="Seats">
           {#each table.seats as seat (seat.seat)}
             {@const turn = table.turnSeat === seat.seat}
-            {@const out = seat.lives === 0}
+            {@const out = 'lives' in seat && seat.lives === 0}
             <li
               class="rounded-lg border p-4 {turn
                 ? 'border-felt bg-felt-soft ring-1 ring-felt'
@@ -241,16 +271,22 @@
                   >{/if}
                 {#if seat.away}<span class="tag">Away</span>{/if}
                 {#if out}<span class="tag-bad">Out</span>{/if}
-                <span
-                  class="ml-auto flex gap-1"
-                  role="img"
-                  aria-label="{seat.lives} {seat.lives === 1 ? 'life' : 'lives'}"
-                >
-                  {#each { length: startLives }, pip}
-                    <span class="size-2.5 rounded-full {pip < seat.lives ? 'bg-felt' : 'bg-line'}"
-                    ></span>
-                  {/each}
-                </span>
+                {#if 'lives' in seat}
+                  <span
+                    class="ml-auto flex gap-1"
+                    role="img"
+                    aria-label="{seat.lives} {seat.lives === 1 ? 'life' : 'lives'}"
+                  >
+                    {#each { length: startLives }, pip}
+                      <span class="size-2.5 rounded-full {pip < seat.lives ? 'bg-felt' : 'bg-line'}"
+                      ></span>
+                    {/each}
+                  </span>
+                {:else}
+                  <span class="ml-auto text-sm text-muted tabular-nums"
+                    >{seat.points} {seat.points === 1 ? 'point' : 'points'}</span
+                  >
+                {/if}
               </div>
               {#if seat.hand.length}
                 <ul class="mt-3 flex flex-wrap gap-1.5" aria-label="Hand of {nameOf(seat.seat)}">
@@ -259,8 +295,9 @@
                       class="grid h-12 w-9 place-items-center rounded-md border border-line bg-surface text-center text-sm font-semibold shadow-xs {cardTone(
                         card,
                       )}"
+                      aria-label={card.name}
                     >
-                      {card}
+                      {card.label}
                     </li>
                   {/each}
                 </ul>

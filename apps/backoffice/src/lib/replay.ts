@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { replayBust31 } from './games/bust-31.ts'
+import { replayCloudburst } from './games/cloudburst.ts'
 
 /** One event of a match's move log, as the room sent it (docs/architecture/match-log.md). */
 export interface LogEvent {
@@ -20,24 +21,54 @@ export interface ReplaySeat {
   name: string | null
 }
 
-/** One seat at the table after a step. Cards are labels such as "7", "0", "-5", "Reverse". */
-export interface SeatState {
+/** A card on the replay table. `name` is the full name for screen readers ("Rain 4"); `suit` only in suited games. */
+export interface CardView {
+  label: string
+  name: string
+  suit?: string
+}
+
+/** One seat at the table after a step. */
+interface SeatBase {
   seat: number
-  lives: number
-  hand: string[]
+  hand: CardView[]
   away: boolean
 }
 
-export interface TableState {
+export interface Bust31Seat extends SeatBase {
+  lives: number
+}
+
+export interface CloudburstSeat extends SeatBase {
+  points: number
+}
+
+/** The table after a step, as both games have it. */
+interface TableBase {
   round: number
-  total: number
-  limit: number
   clockwise: boolean
   turnSeat: number | null
-  pileTop: string | null
+  pileTop: CardView | null
   deckCount: number
-  seats: SeatState[]
 }
+
+export interface Bust31Table extends TableBase {
+  game: 'bust-31'
+  total: number
+  limit: number
+  seats: Bust31Seat[]
+}
+
+export interface CloudburstTable extends TableBase {
+  game: 'cloudburst'
+  /** The suit the next card must follow (a wild card's pick included). */
+  follow: string | null
+  /** The match ends after the round in which anyone reaches this many points. */
+  burstAt: number
+  seats: CloudburstSeat[]
+}
+
+export type TableState = Bust31Table | CloudburstTable
 
 /** What the timeline shows for one event. `mismatch` is set when the replay disagrees with what the server logged. */
 export interface Step {
@@ -50,6 +81,7 @@ export interface Step {
 /** Games with their own renderer. Any other game falls back to the raw events. */
 const RENDERERS: Record<string, (log: MatchLog, seats: ReplaySeat[]) => Step[]> = {
   'bust-31': replayBust31,
+  cloudburst: replayCloudburst,
 }
 
 /** A shuffle's deck in the log; anything else counts as no cards. */

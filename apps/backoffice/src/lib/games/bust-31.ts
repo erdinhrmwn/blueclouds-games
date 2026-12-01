@@ -1,13 +1,14 @@
 import { must } from 'contracts/must'
 import { z } from 'zod'
 import {
+  type Bust31Seat,
+  type Bust31Table,
+  type CardView,
   fairnessText,
   type LogEvent,
   type MatchLog,
   type ReplaySeat,
-  type SeatState,
   type Step,
-  type TableState,
 } from '../replay.ts'
 
 // Keep in step with apps/server/src/games/bust-31/rules.ts (rules version 2; version 1 logs hold no s, t or d cards).
@@ -106,6 +107,13 @@ function cardOf(id: string): ReplayCard {
   return { value: 0, label: '0', effect: 'none' }
 }
 
+/** A card as the replay table shows it. */
+function viewOf(id: string): CardView {
+  const label = cardOf(id).label
+
+  return { label, name: label }
+}
+
 const BY = new Map([
   ['timeout', ' (time ran out, played for them)'],
   ['away', ' (away, played for them)'],
@@ -150,17 +158,18 @@ export function replayBust31(log: MatchLog, seats: ReplaySeat[]): Step[] {
     return from
   }
 
-  const snapshot = (): TableState => ({
+  const snapshot = (): Bust31Table => ({
+    game: 'bust-31',
     round,
     total,
     limit: LIMIT,
     clockwise: direction === 1,
     turnSeat: turn,
-    pileTop: pile.length ? cardOf(must(pile.at(-1), 'pile top')).label : null,
+    pileTop: pile.length ? viewOf(must(pile.at(-1), 'pile top')) : null,
     deckCount: deck.length,
-    seats: order.map((seat): SeatState => {
+    seats: order.map((seat): Bust31Seat => {
       const state = stateOf(seat)
-      const hand = state.hand.map((id) => cardOf(id).label)
+      const hand = state.hand.map(viewOf)
 
       return { seat, lives: state.lives, hand, away: state.away }
     }),

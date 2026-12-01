@@ -1,6 +1,6 @@
 # Match log
 
-Status: **built** for Bust 31 (room, platform, backoffice). Decided with Erdin on 2026-11-11: replay is backoffice only for now, as a timeline with a step slider.
+Status: **built** for Bust 31 and Cloudburst (room, platform, backoffice replay for both). Decided with Erdin on 2026-11-11: replay is backoffice only for now, as a timeline with a step slider.
 
 Every game records every move of every match, so a match can be replayed and audited later. Today the platform only stores the result (`matches`, `match_players`).
 
