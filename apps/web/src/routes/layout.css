@@ -35,6 +35,10 @@
 }
 
 @layer base {
+  /* Native scrollbars and form controls in their dark style, to match the room. */
+  :root {
+    color-scheme: dark;
+  }
   body {
     @apply min-h-dvh bg-room font-sans text-paper antialiased;
     background-image: radial-gradient(ellipse at 50% -10%, #2a2119 0%, transparent 60%);

@@ -282,8 +282,9 @@
       </div>
     {/if}
 
-    <nav class="mt-8 -mx-1 overflow-x-auto border-b border-paper/10" aria-label="Profile sections">
-      <ul class="flex min-w-max gap-1 px-1">
+    <!-- The line sits on the list, not the scrolling nav: the tabs' -mb-px overlap then stays inside it. -->
+    <nav class="mt-8 -mx-1 overflow-x-auto" aria-label="Profile sections">
+      <ul class="flex min-w-max gap-1 border-b border-paper/10 px-1">
         {#each tabs as tab (tab.id)}
           {@const current = tab.id === activeTab}
           <li>

@@ -131,7 +131,8 @@
       {#if next.kind === 'next'}
         {next.line}
       {:else if next.kind === 'waiting'}
-        Waiting for the other tables to finish…
+        <!-- The platform's tournament job runs every minute; there may be no other table to wait for. -->
+        Next stage in about a minute, once every table is done.
       {:else if next.kind === 'out'}
         Final places when the tournament ends.
       {:else}
