@@ -1,4 +1,5 @@
 import type { SQL } from 'bun'
+import { type Avatar, NO_AVATAR } from 'contracts/avatars'
 import type { TournamentFormat } from 'contracts/rooms/room'
 import { ApiError } from '../lib/http'
 import { type FinalPlace, finalPlaces, pointsPlaces } from './tournament-rounds'
@@ -20,6 +21,7 @@ export interface Standing {
   place: number
   playerId: string
   name: string
+  avatar: Avatar
   points: number
   wins: number
   /** The furthest round they were seated in; in a knockout, below the current round means they are out. */
@@ -64,6 +66,7 @@ export async function standingsOf(sql: SQL, tournamentId: string): Promise<Stand
 				tr.place,
 				tr.player_id AS "playerId",
 				p.display_name AS name,
+				json_build_object('color', p.avatar_color, 'icon', p.avatar_icon) AS avatar,
 				tr.points,
 				tr.wins,
 				tr.last_round AS "lastRound",
@@ -87,35 +90,57 @@ export async function standingsOf(sql: SQL, tournamentId: string): Promise<Stand
     : finalPlaces(seats, signUpOrder)
 
   const ids = places.slice(0, STANDINGS_LIMIT).map((place) => place.playerId)
-  const names = await namesOf(sql, ids)
+  const people = await peopleOf(sql, ids)
 
-  return places.slice(0, STANDINGS_LIMIT).map((place) => ({
-    place: place.place,
-    playerId: place.playerId,
-    name: names.get(place.playerId)?.name ?? 'Player',
-    bot: names.get(place.playerId)?.bot ?? false,
-    points: place.points,
-    wins: place.wins,
-    lastRound: place.lastRound,
-  }))
+  return places.slice(0, STANDINGS_LIMIT).map((place) => {
+    const person = people.get(place.playerId)
+
+    return {
+      place: place.place,
+      playerId: place.playerId,
+      name: person?.name ?? 'Player',
+      avatar: person?.avatar ?? NO_AVATAR,
+      bot: person?.bot ?? false,
+      points: place.points,
+      wins: place.wins,
+      lastRound: place.lastRound,
+    }
+  })
 }
 
-async function namesOf(
-  sql: SQL,
-  ids: string[],
-): Promise<Map<string, { name: string; bot: boolean }>> {
+/** How a standings row shows its player. */
+interface Person {
+  name: string
+  avatar: Avatar
+  bot: boolean
+}
+
+interface PersonRow {
+  id: string
+  display_name: string
+  avatar_color: Avatar['color']
+  avatar_icon: Avatar['icon']
+  is_bot: boolean
+}
+
+async function peopleOf(sql: SQL, ids: string[]): Promise<Map<string, Person>> {
   if (ids.length === 0) {
     return new Map()
   }
 
-  const rows = await sql`
-		SELECT id, display_name, is_bot
+  const rows = await sql<PersonRow[]>`
+		SELECT id, display_name, avatar_color, avatar_icon, is_bot
 		FROM players
 		WHERE id IN ${sql(ids)}`
+
   return new Map(
-    rows.map((row: { id: string; display_name: string; is_bot: boolean }) => [
+    rows.map((row) => [
       row.id,
-      { name: row.display_name, bot: row.is_bot },
+      {
+        name: row.display_name,
+        avatar: { color: row.avatar_color, icon: row.avatar_icon },
+        bot: row.is_bot,
+      },
     ]),
   )
 }
@@ -251,6 +276,7 @@ export interface BoardTable {
   players: {
     playerId: string
     name: string
+    avatar: Avatar
     bot: boolean
     seat: number | null
     placement: number | null
@@ -341,6 +367,7 @@ export async function tournamentBoard(
 				json_build_object(
 					'playerId', ra.player_id,
 					'name', p.display_name,
+					'avatar', json_build_object('color', p.avatar_color, 'icon', p.avatar_icon),
 					'bot', p.is_bot,
 					'seat', ra.seat,
 					'placement', mp.placement

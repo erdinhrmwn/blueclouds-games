@@ -1,9 +1,10 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte'
   import type { Tournament } from '#lib/platform.ts'
-  import { avatarTone, coins, FORMATS, startsIn } from '#lib/tournament-formats.ts'
+  import { coins, FORMATS, startsIn } from '#lib/tournament-formats.ts'
   import type { CardAction, Status } from '#lib/tournament-status.ts'
   import { when } from '#lib/when.ts'
+  import Avatar from './Avatar.svelte'
   import PrizeFee from './PrizeFee.svelte'
   import SignUpBar from './SignUpBar.svelte'
   import TournamentFelt from './TournamentFelt.svelte'
@@ -134,7 +135,10 @@
       return 'Nobody yet. Be the first.'
     }
 
-    const named = tournament.players.slice(0, 2).join(', ')
+    const named = tournament.players
+      .slice(0, 2)
+      .map((player) => player.name)
+      .join(', ')
     const others = tournament.registered - Math.min(tournament.players.length, 2)
     if (others <= 0) {
       return named
@@ -302,12 +306,13 @@
         <div class="mt-4 flex items-center gap-3">
           {#if tournament.players.length > 0}
             <span class="flex -space-x-2" aria-hidden="true">
-              {#each tournament.players as name, index (index)}
-                <span
-                  class="grid size-8 place-items-center rounded-full text-sm font-bold text-paper ring-[3px] ring-panel {avatarTone(
-                    name,
-                  )}">{name.charAt(0).toUpperCase()}</span
-                >
+              {#each tournament.players as player (player.id)}
+                <Avatar
+                  id={player.id}
+                  name={player.name}
+                  avatar={player.avatar}
+                  class="size-8 rounded-full text-sm ring-[3px] ring-panel"
+                />
               {/each}
             </span>
           {/if}

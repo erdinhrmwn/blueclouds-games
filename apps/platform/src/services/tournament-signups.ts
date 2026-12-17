@@ -1,6 +1,7 @@
 // The lobby's open tournaments, and a player signing up for one or leaving it.
 
 import type { SQL } from 'bun'
+import type { Avatar } from 'contracts/avatars'
 import type { TournamentFormat } from 'contracts/rooms/room'
 import { ApiError } from '../lib/http'
 import { moveCoins, refundSignUp } from './coins'
@@ -10,6 +11,13 @@ export const LIST_LIMIT = 20
 
 /** How many of a tournament's first sign-ups the lobby's Detail names ("Rina, Erdin and 3 more"). */
 const PLAYERS_SHOWN = 5
+
+/** One of a tournament's first sign-ups, as the Detail's avatar row shows them. */
+export interface SignedUpPlayer {
+  id: string
+  name: string
+  avatar: Avatar
+}
 
 /** A prize for one finishing place; nothing is paid out until an admin does. */
 export interface TournamentPrize {
@@ -36,8 +44,8 @@ export interface OpenTournament {
   /** By finishing place, 1st first. */
   prizes: TournamentPrize[]
   registrationOpensAt: string
-  /** Names of the first few to sign up, in the order they did. */
-  players: string[]
+  /** The first few to sign up, in the order they did. */
+  players: SignedUpPlayer[]
   /** In coins; 0 is free. */
   fee: number
   registered: number
@@ -57,7 +65,7 @@ interface OpenTournamentRow {
   description: string | null
   registration_opens_at: Date
   prizes: TournamentPrize[]
-  players: string[]
+  players: SignedUpPlayer[]
   fee: number
   registered: number
   joined: boolean
@@ -95,9 +103,16 @@ export async function listOpen(
 			) AS prizes,
 			coalesce(
 				(
-					SELECT json_agg(first_in.display_name ORDER BY first_in.created_at, first_in.player_id)
+					SELECT json_agg(
+						json_build_object(
+							'id', first_in.player_id,
+							'name', first_in.display_name,
+							'avatar', json_build_object('color', first_in.avatar_color, 'icon', first_in.avatar_icon)
+						)
+						ORDER BY first_in.created_at, first_in.player_id
+					)
 					FROM (
-						SELECT p.display_name, x.created_at, x.player_id
+						SELECT p.display_name, p.avatar_color, p.avatar_icon, x.created_at, x.player_id
 						FROM tournament_players x
 						JOIN players p ON p.id = x.player_id
 						WHERE x.tournament_id = t.id

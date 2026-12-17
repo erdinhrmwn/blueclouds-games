@@ -408,6 +408,7 @@ describe('rounds', () => {
     expect(standings.json.data.standings[0]).toMatchObject({
       lastRound: 2,
       name: expect.any(String),
+      avatar: { color: null, icon: null },
     })
 
     await play((await tablesOf(id, 2))[0].id, winners)
@@ -426,6 +427,7 @@ describe('rounds', () => {
     const final = board.json.data.rounds[1].tables[0]
     expect(final.players.map((seat: { playerId: string }) => seat.playerId)).toEqual(winners)
     expect(final.players.map((seat: { placement: number }) => seat.placement)).toEqual([1, 2])
+    expect(final.players[0].avatar).toEqual({ color: null, icon: null })
     expect(board.json.data.me).toMatchObject({ playerId: winner.player.id })
     expect(
       (
@@ -440,7 +442,11 @@ describe('rounds', () => {
     expect(finished.top.map((entry: { playerId: string }) => entry.playerId).slice(0, 2)).toEqual(
       winners,
     )
-    expect(finished.top[0]).toMatchObject({ place: 1, wins: 2 })
+    expect(finished.top[0]).toMatchObject({
+      place: 1,
+      wins: 2,
+      avatar: { color: null, icon: null },
+    })
 
     await testApp.sql`
 			UPDATE tournaments
@@ -562,6 +568,11 @@ describe('sign-up', () => {
       ).status,
     ).toBe(404)
 
+    // The Detail's avatar row shows the avatar Ann picked.
+    await call(testApp.app, 'PUT', '/v1/players/me/avatar', {
+      token: ann.secret,
+      body: { color: 'storm', icon: 'kite' },
+    })
     const list = await call(testApp.app, 'GET', '/v1/tournaments?game=bust-31', {
       token: ann.secret,
     })
@@ -578,7 +589,7 @@ describe('sign-up', () => {
       format: null,
       description: null,
       prizes: [],
-      players: ['Ann'],
+      players: [{ id: ann.player.id, name: 'Ann', avatar: { color: 'storm', icon: 'kite' } }],
       fee: 0,
     })
     // One not open yet is left out; one whose sign-up closed stays listed until its tables are handed out.
@@ -620,7 +631,13 @@ describe('the lobby list', () => {
       (tournament: { id: string }) => tournament.id === cup,
     )
 
-    expect(listed.players).toEqual(['P0', 'P1', 'P2', 'P3', 'P4'])
+    expect(listed.players.map((player: { name: string }) => player.name)).toEqual([
+      'P0',
+      'P1',
+      'P2',
+      'P3',
+      'P4',
+    ])
     expect(listed.prizes).toEqual([
       { place: 1, coins: 2000, extra: 'Night Owl badge' },
       { place: 2, coins: 1000, extra: null },

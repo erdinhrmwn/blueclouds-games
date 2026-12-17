@@ -1,4 +1,3 @@
-import { must } from 'contracts/must'
 import dayjs from 'dayjs'
 import durationPlugin from 'dayjs/plugin/duration'
 import type { TournamentFormat } from '#lib/platform.ts'
@@ -92,15 +91,3 @@ export function ordinal(place: number): string {
 /** Arena and Swiss rank by points; a knockout by how far you got. */
 export const ranksByPoints = (format: TournamentFormat | null) =>
   format === 'arena' || format === 'swiss'
-
-/** Avatar colours from the games' palette, picked by name so a player keeps theirs everywhere. */
-const AVATAR_TONES = ['bg-ember', 'bg-rain', 'bg-wind', 'bg-storm', 'bg-sun']
-
-export function avatarTone(name: string): string {
-  let sum = 0
-  for (const letter of name) {
-    sum += letter.codePointAt(0) ?? 0
-  }
-
-  return must(AVATAR_TONES[sum % AVATAR_TONES.length], 'avatar tone')
-}

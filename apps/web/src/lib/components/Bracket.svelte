@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { BoardTable, TournamentBoard } from '#lib/server/platform/tournaments.ts'
-  import { avatarTone, coins, ordinal } from '#lib/tournament-formats.ts'
+  import { coins, ordinal } from '#lib/tournament-formats.ts'
+  import Avatar from './Avatar.svelte'
 
   /**
    * A tournament's rounds side by side: one column per round, each table a card with its players and where they
@@ -218,12 +219,12 @@
             ? 'bg-brass/16'
             : ''} {mine ? 'ring-1 ring-brass/70' : ''}"
         >
-          <span
-            class="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-paper {avatarTone(
-              seat.name,
-            )}"
-            aria-hidden="true">{seat.name.charAt(0).toUpperCase()}</span
-          >
+          <Avatar
+            id={seat.playerId}
+            name={seat.name}
+            avatar={seat.avatar}
+            class="size-5 rounded-full text-[10px]"
+          />
           <span class="min-w-0 flex-1 truncate {won ? 'font-bold' : 'text-paper/75'}">
             {seat.name}{#if mine}<span class="text-brass">&nbsp;· you</span>{/if}{#if seat.bot}<span
                 class="ml-1.5 rounded bg-paper/10 px-1.5 text-[10px] font-semibold text-paper/70"
@@ -246,12 +247,12 @@
       class="flex w-full flex-col items-center rounded-2xl border-[1.5px] border-brass/70 bg-brass/14 px-5 py-4 text-center sm:w-52"
     >
       <span class="text-xs font-semibold text-brass">Champion</span>
-      <span
-        class="mt-2 grid size-11 place-items-center rounded-full text-lg font-extrabold text-paper ring-2 ring-brass {avatarTone(
-          champion.name,
-        )}"
-        aria-hidden="true">{champion.name.charAt(0).toUpperCase()}</span
-      >
+      <Avatar
+        id={champion.playerId}
+        name={champion.name}
+        avatar={champion.avatar}
+        class="mt-2 size-11 rounded-full text-lg ring-2 ring-brass"
+      />
       <span class="mt-2 font-display text-lg font-extrabold">{champion.name}</span>
       {#if championPrize}
         <span class="mt-0.5 text-xs text-paper/70">

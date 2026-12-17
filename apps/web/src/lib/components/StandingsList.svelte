@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Standing } from '#lib/platform.ts'
-  import { avatarTone } from '#lib/tournament-formats.ts'
+  import Avatar from './Avatar.svelte'
 
   /**
    * A tournament's standings as a table: place, player, then points and wins (Arena, Swiss) or how far they got
@@ -72,12 +72,12 @@
         </td>
         <td class="py-2">
           <span class="flex min-w-0 items-center gap-2">
-            <span
-              class="grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold text-paper {avatarTone(
-                standing.name,
-              )}"
-              aria-hidden="true">{standing.name.charAt(0).toUpperCase()}</span
-            >
+            <Avatar
+              id={standing.playerId}
+              name={standing.name}
+              avatar={standing.avatar}
+              class="size-6 rounded-full text-xs"
+            />
             <span class="truncate {mine ? 'font-bold' : ''}">{standing.name}</span>
             {#if mine}<span class="shrink-0 text-xs text-brass">you</span>{/if}
             {#if standing.bot}

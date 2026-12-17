@@ -3,7 +3,6 @@
   import { fetchStandings, type LiveTournament, type Standing } from '#lib/platform.ts'
   import { enterTable } from '#lib/tables.ts'
   import {
-    avatarTone,
     coins,
     FORMATS,
     ordinal,
@@ -12,6 +11,7 @@
     startsIn,
   } from '#lib/tournament-formats.ts'
   import { day } from '#lib/when.ts'
+  import Avatar from './Avatar.svelte'
   import StandingsList from './StandingsList.svelte'
   import TournamentFelt from './TournamentFelt.svelte'
 
@@ -242,12 +242,12 @@
               {@const prize = prizeOf(place)}
               <li class="flex flex-col items-center text-center">
                 {#if winner}
-                  <span
-                    class="grid size-8 place-items-center rounded-full text-sm font-bold text-paper {avatarTone(
-                      winner.name,
-                    )}"
-                    aria-hidden="true">{winner.name.charAt(0).toUpperCase()}</span
-                  >
+                  <Avatar
+                    id={winner.playerId}
+                    name={winner.name}
+                    avatar={winner.avatar}
+                    class="size-8 rounded-full text-sm"
+                  />
                   <span class="mt-1.5 max-w-full truncate text-sm font-bold">{winner.name}</span>
                   <span
                     class="mt-2 grid w-full place-items-center rounded-lg border font-display text-lg font-bold {PODIUM_HEIGHT[
