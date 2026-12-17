@@ -1,282 +1,385 @@
-// "Bust 31": pure game rules, no Rivet. Every function returns a new state
-// or throws RuleError, so the actor can forward the message to the player.
+// Bust 31, layer 2 (rules): pure game rules, no Rivet. Every function returns a new state or throws RuleError, so
+// the room can forward the message to the player. Rules and their reasons: docs/games/bust-31/rules.md.
+import { NO_AVATAR } from 'contracts/avatars'
+import { must } from 'contracts/must'
+import {
+  type Card,
+  DEAL,
+  type GameEvent,
+  HAND_SIZE,
+  LIMIT,
+  MIN_PLAYERS,
+  type PublicView,
+  START_LIVES,
+} from 'contracts/rooms/bust-31'
+import type { TurnClock } from 'contracts/rooms/room'
+import type { PlayerId } from '../../core/domain/ids'
+import { type Rng, RuleError } from '../../core/domain/table'
+import { nextIndex, seatPlayer, shuffle } from '../../core/rules/table'
+import type { Action, Game, Player, PlayingGame } from './domain'
 
-export const LIMIT = 31;
-export const HAND_SIZE = 3;
-export const START_LIVES = 3;
-export const MIN_PLAYERS = 2;
-export const MAX_PLAYERS = 6;
 /** How long a human has to play before a card is played for them. */
-export const TURN_MS = 20_000;
-/** Dealing animation timing, shared so the server holds the first turn of a round until it ends. */
-export const DEAL = { stepMs: 80, flightMs: 400, afterBustMs: 1300 };
-const MINUS_VALUE = 5;
-
-export type CardKind = "number" | "zero" | "minus" | "reverse";
-export type Card = { id: string; kind: CardKind; value: number };
-
-export type Player = {
-	id: string;
-	name: string;
-	lives: number;
-	hand: Card[];
-	bot: boolean;
-	/** Fixed chair at the table, 0 to MAX_PLAYERS - 1. Turns go up the seat numbers (clockwise). */
-	seat: number;
-	/** A human who closed the game mid-match: their turns are played for them until they return. */
-	away?: boolean;
-};
-
-export type GameEvent =
-	| { type: "joined"; playerId: string }
-	| { type: "started" }
-	| { type: "played"; playerId: string; card: Card; total: number; auto?: boolean }
-	| { type: "bust"; playerId: string; card: Card; total: number; eliminated: boolean; auto?: boolean }
-	| { type: "finished"; winnerId: string };
-
-export type Game = {
-	phase: "lobby" | "playing" | "finished";
-	hostId: string | null;
-	players: Player[];
-	deck: Card[];
-	discard: Card[];
-	total: number;
-	turn: number; // index into players
-	direction: 1 | -1;
-	round: number;
-	winnerId: string | null;
-	lastEvent: GameEvent | null;
-	/** Counts every deal and play, never resets: identifies a game position for timers. */
-	moves: number;
-};
-
-/** Returns a float in [0, 1). Injected so tests are deterministic. */
-export type Rng = () => number;
-
-export class RuleError extends Error {}
+export const TURN_MS = 20_000
+const MINUS_VALUE = 5
+/** A Ten sets the total to this, whatever it was. */
+export const TEN_TOTAL = 10
+/** After a Double, the next player plays this many cards in a row. */
+const DOUBLE_PLAYS = 2
+const COPIES_PER_CARD = 4
+/** Swap, Ten and Double are rarer than the first three special cards. */
+const COPIES_PER_RARE_CARD = 2
+const HIGHEST_NUMBER = 9
+/** Extra wait after the deal animation, so the first turn never starts mid-flight. */
+const DEAL_SETTLE_MS = 100
 
 export function createGame(): Game {
-	return {
-		phase: "lobby",
-		hostId: null,
-		players: [],
-		deck: [],
-		discard: [],
-		total: 0,
-		turn: 0,
-		direction: 1,
-		round: 0,
-		winnerId: null,
-		lastEvent: null,
-		moves: 0,
-	};
+  return {
+    phase: 'lobby',
+    hostId: null,
+    players: [],
+    deck: [],
+    discard: [],
+    total: 0,
+    turn: 0,
+    direction: 1,
+    playsLeft: 1,
+    round: 0,
+    winnerId: null,
+    lastEvent: null,
+    moves: 0,
+  }
 }
 
-/** 48 cards: 1–9 four times each, plus four of each special card. */
+/** 54 cards: 1–9 four times each, four each of 0, −5 and reverse, two each of Swap, Ten and Double. */
 export function buildDeck(): Card[] {
-	const cards: Card[] = [];
-	for (let copy = 0; copy < 4; copy++) {
-		for (let v = 1; v <= 9; v++) cards.push({ id: `n${v}-${copy}`, kind: "number", value: v });
-		cards.push({ id: `z-${copy}`, kind: "zero", value: 0 });
-		cards.push({ id: `m-${copy}`, kind: "minus", value: -MINUS_VALUE });
-		cards.push({ id: `r-${copy}`, kind: "reverse", value: 0 });
-	}
-	return cards;
+  const cards: Card[] = []
+  for (let copy = 0; copy < COPIES_PER_CARD; copy++) {
+    for (let value = 1; value <= HIGHEST_NUMBER; value++) {
+      cards.push({ id: `n${value}-${copy}`, kind: 'number', value })
+    }
+
+    cards.push({ id: `z-${copy}`, kind: 'zero', value: 0 })
+    cards.push({ id: `m-${copy}`, kind: 'minus', value: -MINUS_VALUE })
+    cards.push({ id: `r-${copy}`, kind: 'reverse', value: 0 })
+  }
+
+  for (let copy = 0; copy < COPIES_PER_RARE_CARD; copy++) {
+    cards.push({ id: `s-${copy}`, kind: 'swap', value: 0 })
+    cards.push({ id: `t-${copy}`, kind: 'ten', value: 0 })
+    cards.push({ id: `d-${copy}`, kind: 'double', value: 0 })
+  }
+
+  return cards
 }
 
-export function shuffle<T>(items: T[], rng: Rng): T[] {
-	const out = [...items];
-	for (let i = out.length - 1; i > 0; i--) {
-		const j = Math.floor(rng() * (i + 1));
-		[out[i], out[j]] = [out[j]!, out[i]!];
-	}
-	return out;
+/** The total after `card` is played on `total`: a Ten sets it, every other card adds its value (never below 0). */
+export function totalAfter(total: number, card: Card): number {
+  if (card.kind === 'ten') {
+    return TEN_TOTAL
+  }
+
+  return Math.max(0, total + card.value)
 }
 
 /** Sits a new player in `seat`, or in the first free one when no seat is given. */
-export function addPlayer(game: Game, id: string, name: string, bot = false, seat?: number): Game {
-	if (game.players.some((p) => p.id === id)) return game;
-	if (game.phase !== "lobby") throw new RuleError("The game has already started.");
-	const chosen = seat ?? freeSeats(game)[0];
-	if (chosen === undefined) throw new RuleError("This table is full.");
-	assertFreeSeat(game, chosen);
-	return {
-		...game,
-		// A bot can never be host: someone has to press start.
-		hostId: game.hostId ?? (bot ? null : id),
-		players: bySeat([...game.players, { id, name, lives: START_LIVES, hand: [], bot, seat: chosen }]),
-		lastEvent: { type: "joined", playerId: id },
-	};
+export function addPlayer(
+  game: Game,
+  id: PlayerId,
+  name: string,
+  bot = false,
+  seat?: number,
+): Game {
+  if (game.players.some((player) => player.id === id)) {
+    return game
+  }
+
+  const player = { id, name, lives: START_LIVES, hand: [], bot }
+  const seated = seatPlayer<Game, Player>(game, player, seat)
+
+  return { ...seated, lastEvent: { type: 'joined', playerId: id } }
 }
 
-/** Moves a player to an empty chair. Lobby only, so the turn order never changes mid-game. */
-export function takeSeat(game: Game, id: string, seat: number): Game {
-	if (game.phase !== "lobby") throw new RuleError("Seats are locked while a game is running.");
-	if (!game.players.some((p) => p.id === id)) throw new RuleError("Join the table first.");
-	assertFreeSeat(game, seat);
-	return { ...game, players: bySeat(game.players.map((p) => (p.id === id ? { ...p, seat } : p))) };
+export function startGame(game: Game, byId: PlayerId | null, rng: Rng): Game {
+  if (game.hostId !== byId) {
+    throw new RuleError('Only the host can start the game.')
+  }
+
+  if (game.phase === 'playing') {
+    throw new RuleError('The game is already running.')
+  }
+
+  if (game.players.length < MIN_PLAYERS) {
+    throw new RuleError(`Needs at least ${MIN_PLAYERS} players.`)
+  }
+
+  const players = game.players.map((player) => ({ ...player, lives: START_LIVES, hand: [] }))
+  const playing: PlayingGame = { ...game, players, round: 0, phase: 'playing', winnerId: null }
+  const dealt = dealRound(playing, 0, rng)
+
+  return { ...dealt, lastEvent: { type: 'started' }, moves: game.moves + 1 }
 }
 
-export function freeSeats(game: Game): number[] {
-	const taken = new Set(game.players.map((p) => p.seat));
-	return Array.from({ length: MAX_PLAYERS }, (_, s) => s).filter((s) => !taken.has(s));
+export function playCard(game: Game, playerId: PlayerId, cardId: string, rng: Rng): Game {
+  if (game.phase !== 'playing') {
+    throw new RuleError('The game has not started yet.')
+  }
+
+  const current = game.players[game.turn]
+  if (current?.id !== playerId) {
+    throw new RuleError('It is not your turn yet.')
+  }
+
+  const card = current.hand.find((held) => held.id === cardId)
+  if (!card) {
+    throw new RuleError('That card is not in your hand.')
+  }
+
+  const total = totalAfter(game.total, card)
+  const hand = current.hand.filter((held) => held.id !== cardId)
+
+  if (total > LIMIT) {
+    return bust(game, current, card, total, hand, rng)
+  }
+
+  let { deck, discard } = game
+  discard = [...discard, card]
+  if (deck.length === 0) {
+    // The card just played stays on the pile; everything under it becomes the new deck.
+    deck = shuffle(discard.slice(0, -1), rng, game.round)
+    discard = [card]
+  }
+
+  const [drawn, ...rest] = deck
+  const newHand = drawn ? [...hand, drawn] : hand
+  let players = game.players.map((player) =>
+    player.id === playerId ? { ...player, hand: newHand } : player,
+  )
+  const reversed = game.direction === 1 ? -1 : 1
+  const direction = card.kind === 'reverse' ? reversed : game.direction
+  const next = nextAlive(players, game.turn, direction)
+
+  const event: GameEvent = { type: 'played', playerId, card, total }
+  if (card.kind === 'swap') {
+    players = swapHands(players, game.turn, next)
+    event.swappedWith = must(players[next], 'next player').id
+  }
+
+  // A Double hands the next player two plays (and ends any the player still owed).
+  // Otherwise a player who owes another play keeps the turn.
+  let turn = next
+  let playsLeft = 1
+  if (card.kind === 'double') {
+    playsLeft = DOUBLE_PLAYS
+  } else if ((game.playsLeft ?? 1) > 1) {
+    // Rooms saved before Double existed have no playsLeft: they owe one play.
+    turn = game.turn
+    playsLeft = game.playsLeft - 1
+  }
+
+  return {
+    ...game,
+    players,
+    deck: rest,
+    discard,
+    total,
+    direction,
+    turn,
+    playsLeft,
+    lastEvent: event,
+    moves: game.moves + 1,
+  }
 }
 
-function assertFreeSeat(game: Game, seat: number) {
-	if (!Number.isInteger(seat) || seat < 0 || seat >= MAX_PLAYERS) throw new RuleError("That seat does not exist.");
-	if (game.players.some((p) => p.seat === seat)) throw new RuleError("That seat is taken.");
+/** The players at `a` and `b` trade hands. */
+function swapHands(players: Player[], seatA: number, seatB: number): Player[] {
+  const handA = must(players[seatA], 'player').hand
+  const handB = must(players[seatB], 'player').hand
+
+  return players.map((player, index) => {
+    if (index === seatA) {
+      return { ...player, hand: handB }
+    }
+
+    if (index === seatB) {
+      return { ...player, hand: handA }
+    }
+
+    return player
+  })
 }
 
-// Players are kept in seat order, so `turn` and `nextAlive` walk around the table.
-const bySeat = (players: Player[]) => [...players].sort((a, b) => a.seat - b.seat);
+/** The total went over LIMIT: the player loses a life, then a new round, or the end of the match. */
+function bust(
+  game: PlayingGame,
+  current: Player,
+  card: Card,
+  total: number,
+  hand: Card[],
+  rng: Rng,
+): Game {
+  const lives = current.lives - 1
+  const players = game.players.map((player) =>
+    player.id === current.id ? { ...player, lives, hand } : player,
+  )
+  const alive = players.filter((player) => player.lives > 0)
 
-/** Only allowed in the lobby; mid-game seats stay so the turn order holds. */
-export function removePlayer(game: Game, id: string): Game {
-	if (game.phase !== "lobby") return game;
-	const players = game.players.filter((p) => p.id !== id);
-	const hostId = game.hostId === id ? (players.find((p) => !p.bot)?.id ?? null) : game.hostId;
-	return { ...game, players, hostId };
-}
+  if (alive.length === 1) {
+    const winnerId = must(alive[0], 'winner').id
+    return {
+      ...game,
+      players,
+      total,
+      phase: 'finished',
+      winnerId,
+      lastEvent: { type: 'finished', winnerId },
+      moves: game.moves + 1,
+    }
+  }
 
-export function startGame(game: Game, byId: string, rng: Rng): Game {
-	if (game.hostId !== byId) throw new RuleError("Only the host can start the game.");
-	if (game.phase === "playing") throw new RuleError("The game is already running.");
-	if (game.players.length < MIN_PLAYERS) throw new RuleError(`Needs at least ${MIN_PLAYERS} players.`);
-	const players = game.players.map((p) => ({ ...p, lives: START_LIVES, hand: [] }));
-	const dealt = dealRound({ ...game, players, round: 0, winnerId: null }, 0, rng);
-	return { ...dealt, phase: "playing", lastEvent: { type: "started" }, moves: game.moves + 1 };
-}
+  // Loser starts the next round; if they are out, the next alive seat does.
+  const starter = lives > 0 ? game.turn : nextAlive(players, game.turn, game.direction)
+  const event: GameEvent = {
+    type: 'bust',
+    playerId: current.id,
+    card,
+    total,
+    eliminated: lives === 0,
+  }
 
-export function playCard(game: Game, playerId: string, cardId: string, rng: Rng): Game {
-	if (game.phase !== "playing") throw new RuleError("The game has not started yet.");
-	const current = game.players[game.turn];
-	if (current?.id !== playerId) throw new RuleError("It is not your turn yet.");
-	const card = current.hand.find((c) => c.id === cardId);
-	if (!card) throw new RuleError("That card is not in your hand.");
-
-	const total = Math.max(0, game.total + card.value);
-	const hand = current.hand.filter((c) => c.id !== cardId);
-
-	if (total > LIMIT) {
-		const lives = current.lives - 1;
-		const players = game.players.map((p) => (p.id === playerId ? { ...p, lives, hand } : p));
-		const alive = players.filter((p) => p.lives > 0);
-		const bust: GameEvent = { type: "bust", playerId, card, total, eliminated: lives === 0 };
-		if (alive.length === 1) {
-			return {
-				...game,
-				players,
-				total,
-				phase: "finished",
-				winnerId: alive[0]!.id,
-				lastEvent: { type: "finished", winnerId: alive[0]!.id },
-				moves: game.moves + 1,
-			};
-		}
-		// Loser starts the next round; if they are out, the next alive seat does.
-		const starter = lives > 0 ? game.turn : nextAlive(players, game.turn, game.direction);
-		return { ...dealRound({ ...game, players }, starter, rng), lastEvent: bust, moves: game.moves + 1 };
-	}
-
-	let { deck, discard } = game;
-	discard = [...discard, card];
-	if (deck.length === 0) {
-		// The card just played stays on the pile; everything under it becomes the new deck.
-		deck = shuffle(discard.slice(0, -1), rng);
-		discard = [card];
-	}
-	const [drawn, ...rest] = deck;
-	const players = game.players.map((p) => (p.id === playerId ? { ...p, hand: drawn ? [...hand, drawn] : hand } : p));
-	const direction = card.kind === "reverse" ? (-game.direction as 1 | -1) : game.direction;
-
-	return {
-		...game,
-		players,
-		deck: rest,
-		discard,
-		total,
-		direction,
-		turn: nextAlive(players, game.turn, direction),
-		lastEvent: { type: "played", playerId, card, total },
-		moves: game.moves + 1,
-	};
-}
-
-export function setAway(game: Game, id: string, away: boolean): Game {
-	return { ...game, players: game.players.map((p) => (p.id === id && !p.bot ? { ...p, away } : p)) };
+  return {
+    ...dealRound({ ...game, players }, starter, rng),
+    lastEvent: event,
+    moves: game.moves + 1,
+  }
 }
 
 /** Host sends everyone back to the lobby after a finished game. */
-export function resetToLobby(game: Game, byId: string): Game {
-	if (game.hostId !== byId) throw new RuleError("Only the host can start over.");
-	if (game.phase !== "finished") throw new RuleError("The game is not over yet.");
-	return {
-		...createGame(),
-		moves: game.moves,
-		hostId: game.hostId,
-		// Players who walked away mid-game don't come back to the lobby.
-		players: game.players.filter((p) => !p.away).map((p) => ({ ...p, lives: START_LIVES, hand: [] })),
-	};
+export function resetToLobby(game: Game, byId: PlayerId): Game {
+  if (game.hostId !== byId) {
+    throw new RuleError('Only the host can start over.')
+  }
+
+  if (game.phase !== 'finished') {
+    throw new RuleError('The game is not over yet.')
+  }
+
+  // Players who walked away mid-game don't come back to the lobby.
+  const players = game.players
+    .filter((player) => !player.away)
+    .map((player) => ({ ...player, lives: START_LIVES, hand: [] }))
+
+  return {
+    ...createGame(),
+    moves: game.moves,
+    hostId: game.hostId,
+    players,
+  }
 }
 
-function dealRound(game: Game, starter: number, rng: Rng): Game {
-	let deck = shuffle(buildDeck(), rng);
-	const players = game.players.map((p) => {
-		if (p.lives <= 0) return { ...p, hand: [] };
-		const hand = deck.slice(0, HAND_SIZE);
-		deck = deck.slice(HAND_SIZE);
-		return { ...p, hand };
-	});
-	return { ...game, players, deck, discard: [], total: 0, direction: 1, turn: starter, round: game.round + 1 };
+function dealRound(game: PlayingGame, starter: number, rng: Rng): PlayingGame {
+  const round = game.round + 1
+  let deck = shuffle(buildDeck(), rng, round)
+  const players = game.players.map((player) => {
+    if (player.lives <= 0) {
+      return { ...player, hand: [] }
+    }
+
+    const hand = deck.slice(0, HAND_SIZE)
+    deck = deck.slice(HAND_SIZE)
+    return { ...player, hand }
+  })
+
+  return {
+    ...game,
+    players,
+    deck,
+    discard: [],
+    total: 0,
+    direction: 1,
+    playsLeft: 1,
+    turn: starter,
+    round,
+  }
 }
 
-function nextAlive(players: Player[], from: number, direction: 1 | -1): number {
-	const n = players.length;
-	for (let step = 1; step <= n; step++) {
-		const i = (((from + step * direction) % n) + n) % n;
-		if (players[i]!.lives > 0) return i;
-	}
-	return from;
-}
+const nextAlive = (players: Player[], from: number, direction: 1 | -1) =>
+  nextIndex(players, from, direction, (player) => player.lives > 0)
 
 /**
  * What every player may see: no hands, no deck order.
  * `turn` is relative (ms left, full length) so clients with a wrong clock still count down correctly.
  */
-export function publicView(game: Game, turn: { left: number; total: number } | null = null) {
-	return {
-		phase: game.phase,
-		hostId: game.hostId,
-		players: game.players.map((p) => ({ id: p.id, name: p.name, lives: p.lives, bot: p.bot, seat: p.seat, away: !!p.away })),
-		deckCount: game.deck.length,
-		topCard: game.discard.at(-1) ?? null,
-		/** Up to three cards played before the top one, oldest first. */
-		pileUnder: game.discard.slice(-4, -1),
-		total: game.total,
-		limit: LIMIT,
-		turnPlayerId: game.phase === "playing" ? (game.players[game.turn]?.id ?? null) : null,
-		direction: game.direction,
-		round: game.round,
-		winnerId: game.winnerId,
-		lastEvent: game.lastEvent,
-		moves: game.moves,
-		turn,
-	};
+export function publicView(game: Game, turn: TurnClock | null = null): PublicView {
+  return {
+    phase: game.phase,
+    hostId: game.hostId,
+    players: game.players.map((player) => ({
+      id: player.id,
+      name: player.name,
+      lives: player.lives,
+      bot: player.bot,
+      seat: player.seat,
+      away: !!player.away,
+      vip: !!player.vip,
+      avatar: player.avatar ?? NO_AVATAR,
+    })),
+    deckCount: game.deck.length,
+    topCard: game.discard.at(-1) ?? null,
+    /** Up to three cards played before the top one, oldest first. */
+    pileUnder: game.discard.slice(-4, -1),
+    total: game.total,
+    limit: LIMIT,
+    turnPlayerId: game.phase === 'playing' ? (game.players[game.turn]?.id ?? null) : null,
+    direction: game.direction,
+    /** Cards the player on turn still has to play this turn (2 after a Double). */
+    playsLeft: game.playsLeft ?? 1,
+    round: game.round,
+    winnerId: game.winnerId,
+    lastEvent: game.lastEvent,
+    moves: game.moves,
+    turn,
+  }
 }
-
-export type PublicView = ReturnType<typeof publicView>;
 
 /**
  * How long the first turn of a fresh round waits for the dealing animation
  * (plus the bust stamp before it). 0 for any other turn.
  */
 export function dealPauseMs(game: Game): number {
-	const e = game.lastEvent;
-	if (game.phase !== "playing" || (e?.type !== "started" && e?.type !== "bust")) return 0;
-	const alive = game.players.filter((p) => p.lives > 0).length;
-	return (e.type === "bust" ? DEAL.afterBustMs : 0) + alive * HAND_SIZE * DEAL.stepMs + DEAL.flightMs + 100;
+  const event = game.lastEvent
+  if (game.phase !== 'playing') {
+    return 0
+  }
+
+  if (event?.type !== 'started' && event?.type !== 'bust') {
+    return 0
+  }
+
+  const alive = game.players.filter((player) => player.lives > 0).length
+  const bustStampMs = event.type === 'bust' ? DEAL.afterBustMs : 0
+  const dealMs = alive * HAND_SIZE * DEAL.stepMs + DEAL.flightMs
+
+  return bustStampMs + dealMs + DEAL_SETTLE_MS
 }
 
-export function handOf(game: Game, playerId: string): Card[] {
-	return game.players.find((p) => p.id === playerId)?.hand ?? [];
+export function handOf(game: Game, playerId: PlayerId): Card[] {
+  return game.players.find((player) => player.id === playerId)?.hand ?? []
+}
+
+/** A player's move, whichever it is. */
+export function applyAction(game: Game, playerId: PlayerId, action: Action, rng: Rng): Game {
+  switch (action.type) {
+    case 'play':
+      return playCard(game, playerId, action.cardId, rng)
+  }
+}
+
+/** A card played for a human (timeout or away) is marked, so the table can say so. */
+export function markAuto(game: Game): Game {
+  const event = game.lastEvent
+  if (event?.type !== 'played' && event?.type !== 'bust') {
+    return game
+  }
+
+  return { ...game, lastEvent: { ...event, auto: true } }
 }

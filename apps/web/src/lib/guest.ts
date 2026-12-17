@@ -1,38 +1,34 @@
-// Guest identity: a random secret token + display name kept in this browser.
-const TOKEN_KEY = 'guest-token';
-const NAME_KEY = 'guest-name';
+export const isRoomCode = (code: string) => /^[A-Z0-9]{4,8}$/.test(code)
 
-function read(key: string): string | null {
-	try {
-		return localStorage.getItem(key);
-	} catch {
-		return null; // storage blocked (private mode): fall back to a per-tab identity
-	}
+/** A starting guest name like "Player-87b1"; the visitor can change it before playing. */
+export function suggestGuestName(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(2))
+  const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+  return `Player-${suffix}`
 }
 
-function write(key: string, value: string): void {
-	try {
-		localStorage.setItem(key, value);
-	} catch {
-		// Same reason as above; the session just won't survive a reload.
-	}
+/** The page anyone without a player (guest or account) is sent to first. */
+export const WELCOME = '/welcome'
+
+/** The parts of a page URL used here (SvelteKit's `page.url` has read-only search params). */
+interface PageUrl extends Pick<URL, 'origin' | 'search'> {
+  searchParams: Pick<URLSearchParams, 'get'>
 }
 
-export function guestToken(): string {
-	const existing = read(TOKEN_KEY);
-	if (existing && /^[A-Za-z0-9_-]{16,64}$/.test(existing)) return existing;
-	const token = crypto.randomUUID().replaceAll('-', '');
-	write(TOKEN_KEY, token);
-	return token;
+/** Where to go once you're in: the page you first asked for (same site only), else home. */
+export function nextPath(url: PageUrl): string {
+  const next = url.searchParams.get('next')
+  if (!next?.startsWith('/')) {
+    return '/'
+  }
+
+  // `//evil.example` also starts with "/": resolving it shows whether it leaves the site.
+  const to = new URL(next, url.origin)
+  const sameSite = to.origin === url.origin
+  if (!sameSite || to.pathname === WELCOME) {
+    return '/'
+  }
+
+  return to.pathname + to.search
 }
-
-export const guestName = () => read(NAME_KEY) ?? '';
-export const saveGuestName = (name: string) => write(NAME_KEY, name.trim());
-
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
-export function newRoomCode(): string {
-	const bytes = crypto.getRandomValues(new Uint8Array(5));
-	return Array.from(bytes, (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
-}
-
-export const isRoomCode = (code: string) => /^[A-Z0-9]{4,8}$/.test(code);

@@ -1,3 +1,5 @@
-import { registry } from "./registry";
+import { loadPlatformConfig } from './config'
+import { registry } from './registry'
 
-registry.start();
+loadPlatformConfig() // fail fast on a bad .env, before any room needs it
+registry.start()

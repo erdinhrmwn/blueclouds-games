@@ -1,0 +1,5 @@
+.claude
+**/.svelte-kit
+**/build
+**/migrations
+contracts/fixtures

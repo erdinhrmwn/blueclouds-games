@@ -1,203 +1,354 @@
-import { describe, expect, test } from "bun:test";
-import { chooseBotCard } from "./bots";
+import { describe, expect, test } from 'bun:test'
+import { type Card, DEAL, LIMIT, START_LIVES } from 'contracts/rooms/bust-31'
+import { toPlayerId } from '../../core/domain/ids'
+import { RuleError } from '../../core/domain/table'
 import {
-	addPlayer,
-	buildDeck,
-	createGame,
-	DEAL,
-	dealPauseMs,
-	type Card,
-	type Game,
-	LIMIT,
-	playCard,
-	removePlayer,
-	resetToLobby,
-	RuleError,
-	START_LIVES,
-	setAway,
-	startGame,
-	takeSeat,
-} from "./rules";
+  markAway,
+  markBack,
+  markVip,
+  randomRng,
+  removePlayer,
+  takeSeat,
+} from '../../core/rules/table'
+import { chooseBotCard } from './bots'
+import type { Game } from './domain'
+import {
+  addPlayer,
+  buildDeck,
+  createGame,
+  dealPauseMs,
+  playCard,
+  publicView,
+  resetToLobby,
+  startGame,
+  TEN_TOTAL,
+} from './rules'
 
-const rng = () => 0.42;
-const card = (kind: Card["kind"], value: number, id = `${kind}${value}`): Card => ({ id, kind, value });
+const A = toPlayerId('a')
+const B = toPlayerId('b')
+const BOT = toPlayerId('bot')
+const BOT1 = toPlayerId('bot1')
+const C = toPlayerId('c')
+const G = toPlayerId('g')
+
+const rng = randomRng(() => 0.42)
+const card = (kind: Card['kind'], value: number, id = `${kind}${value}`): Card => ({
+  id,
+  kind,
+  value,
+})
 
 function twoPlayerGame(): Game {
-	let g = createGame();
-	g = addPlayer(g, "a", "Ann");
-	g = addPlayer(g, "b", "Bob");
-	return startGame(g, "a", rng);
+  let game = createGame()
+  game = addPlayer(game, A, 'Ann')
+  game = addPlayer(game, B, 'Bob')
+  return startGame(game, A, rng)
+}
+
+function threePlayerGame(): Game {
+  let game = createGame()
+  game = addPlayer(game, A, 'Ann')
+  game = addPlayer(game, B, 'Bob')
+  game = addPlayer(game, C, 'Cleo')
+  return startGame(game, A, rng)
 }
 
 /** Puts a fixed hand on the current player so tests control the play. */
-function withHand(g: Game, hand: Card[], total = g.total): Game {
-	return { ...g, total, players: g.players.map((p, i) => (i === g.turn ? { ...p, hand } : p)) };
+function withHand(game: Game, hand: Card[], total = game.total): Game {
+  return {
+    ...game,
+    total,
+    players: game.players.map((player, i) => (i === game.turn ? { ...player, hand } : player)),
+  }
 }
 
-describe("lobby", () => {
-	test("first player becomes host, joining twice is a no-op", () => {
-		let g = addPlayer(createGame(), "a", "Ann");
-		g = addPlayer(g, "a", "Ann");
-		expect(g.hostId).toBe("a");
-		expect(g.players).toHaveLength(1);
-	});
+describe('lobby', () => {
+  test('first player hosts, joining twice is a no-op, start needs the host and two players, no joining after', () => {
+    let game = addPlayer(createGame(), A, 'Ann')
+    game = addPlayer(game, A, 'Ann')
+    expect(game.hostId).toBe(A)
+    expect(game.players).toHaveLength(1)
+    expect(() => startGame(game, A, rng)).toThrow(RuleError)
 
-	test("start needs host and two players", () => {
-		const one = addPlayer(createGame(), "a", "Ann");
-		expect(() => startGame(one, "a", rng)).toThrow(RuleError);
-		const two = addPlayer(one, "b", "Bob");
-		expect(() => startGame(two, "b", rng)).toThrow("host");
-	});
+    const two = addPlayer(game, B, 'Bob')
+    expect(() => startGame(two, B, rng)).toThrow('host')
+    expect(() => addPlayer(twoPlayerGame(), C, 'Cleo')).toThrow(RuleError)
+  })
+})
 
-	test("no joining once the game started", () => {
-		expect(() => addPlayer(twoPlayerGame(), "c", "Cleo")).toThrow(RuleError);
-	});
-});
+describe('seats', () => {
+  test('players fill the first free seat, a bot can take a chosen one, a full table has none', () => {
+    let game = addPlayer(createGame(), A, 'Ann')
+    game = addPlayer(game, BOT, 'Bot', true, 4)
+    game = addPlayer(game, B, 'Bob')
+    expect(game.players.map((player) => [player.id, player.seat])).toEqual([
+      [A, 0],
+      [B, 1],
+      [BOT, 4],
+    ])
+    expect(() => addPlayer(game, C, 'Cleo', false, 4)).toThrow('taken')
+    expect(() => addPlayer(game, C, 'Cleo', false, 6)).toThrow('does not exist')
 
-describe("seats", () => {
-	test("players fill the first free seat, a bot can take a chosen one", () => {
-		let g = addPlayer(createGame(), "a", "Ann");
-		g = addPlayer(g, "bot", "Bot", true, 4);
-		g = addPlayer(g, "b", "Bob");
-		expect(g.players.map((p) => [p.id, p.seat])).toEqual([["a", 0], ["b", 1], ["bot", 4]]);
-		expect(() => addPlayer(g, "c", "Cleo", false, 4)).toThrow("taken");
-		expect(() => addPlayer(g, "c", "Cleo", false, 6)).toThrow("does not exist");
-	});
+    for (const id of ['c', 'd', 'e']) {
+      game = addPlayer(game, toPlayerId(id), id)
+    }
 
-	test("moving seats keeps players in seat order, so turns follow the table", () => {
-		let g = addPlayer(addPlayer(addPlayer(createGame(), "a", "Ann"), "b", "Bob"), "c", "Cleo");
-		g = takeSeat(g, "a", 5);
-		expect(g.players.map((p) => p.id)).toEqual(["b", "c", "a"]);
-		const started = startGame(g, "a", rng);
-		expect(started.players[started.turn]!.id).toBe("b");
-		expect(() => takeSeat(started, "b", 3)).toThrow("locked");
-	});
+    expect(() => addPlayer(game, G, 'g')).toThrow('full')
+  })
 
-	test("a full table has no free seat", () => {
-		let g = createGame();
-		for (const id of ["a", "b", "c", "d", "e", "f"]) g = addPlayer(g, id, id);
-		expect(() => addPlayer(g, "g", "g")).toThrow("full");
-	});
-});
+  test('moving seats keeps players in seat order, so turns follow the table', () => {
+    let game = addPlayer(addPlayer(addPlayer(createGame(), A, 'Ann'), B, 'Bob'), C, 'Cleo')
+    game = takeSeat(game, A, 5)
+    expect(game.players.map((player) => player.id)).toEqual([B, C, A])
+    const started = startGame(game, A, rng)
+    expect(started.players[started.turn]!.id).toBe(B)
+    expect(() => takeSeat(started, B, 3)).toThrow('locked')
+  })
+})
 
-describe("deal", () => {
-	test("deck has 48 unique cards and each player gets 3", () => {
-		const deck = buildDeck();
-		expect(new Set(deck.map((c) => c.id)).size).toBe(48);
-		const g = twoPlayerGame();
-		expect(g.players.every((p) => p.hand.length === 3)).toBe(true);
-		expect(g.deck).toHaveLength(48 - 6);
-	});
-});
+describe('deal', () => {
+  test('deck has 54 unique cards and each player gets 3', () => {
+    const deck = buildDeck()
+    expect(new Set(deck.map((card) => card.id)).size).toBe(54)
 
-describe("playing", () => {
-	test("rejects playing out of turn or a card not in hand", () => {
-		const g = twoPlayerGame();
-		const other = g.players[1 - g.turn]!;
-		expect(() => playCard(g, other.id, other.hand[0]!.id, rng)).toThrow("not your turn");
-		expect(() => playCard(g, g.players[g.turn]!.id, "nope", rng)).toThrow("not in your hand");
-	});
+    const rare = deck.filter(
+      (card) => card.kind === 'swap' || card.kind === 'ten' || card.kind === 'double',
+    )
+    expect(rare).toHaveLength(6)
 
-	test("adds value, draws a card and passes the turn", () => {
-		const g = withHand(twoPlayerGame(), [card("number", 7)], 10);
-		const me = g.players[g.turn]!.id;
-		const next = playCard(g, me, "number7", rng);
-		expect(next.total).toBe(17);
-		expect(next.players.find((p) => p.id === me)!.hand).toHaveLength(1);
-		expect(next.players[next.turn]!.id).not.toBe(me);
-	});
+    const game = twoPlayerGame()
+    expect(game.players.every((player) => player.hand.length === 3)).toBe(true)
+    expect(game.deck).toHaveLength(54 - 6)
+    expect(game.playsLeft).toBe(1)
+  })
+})
 
-	test("minus card never drops the total below zero", () => {
-		const g = withHand(twoPlayerGame(), [card("minus", -5)], 3);
-		expect(playCard(g, g.players[g.turn]!.id, "minus-5", rng).total).toBe(0);
-	});
+describe('playing', () => {
+  test('rejects playing out of turn or a card not in hand', () => {
+    const game = twoPlayerGame()
+    const other = game.players[1 - game.turn]!
+    expect(() => playCard(game, other.id, other.hand[0]!.id, rng)).toThrow('not your turn')
+    expect(() => playCard(game, game.players[game.turn]!.id, 'nope', rng)).toThrow(
+      'not in your hand',
+    )
+  })
 
-	test("reverse flips direction", () => {
-		const g = withHand(twoPlayerGame(), [card("reverse", 0)]);
-		expect(playCard(g, g.players[g.turn]!.id, "reverse0", rng).direction).toBe(-1);
-	});
+  test('adds value, draws a card and passes the turn', () => {
+    const game = withHand(twoPlayerGame(), [card('number', 7)], 10)
+    const me = game.players[game.turn]!.id
+    const next = playCard(game, me, 'number7', rng)
+    expect(next.total).toBe(17)
+    expect(next.players.find((player) => player.id === me)!.hand).toHaveLength(1)
+    expect(next.players[next.turn]!.id).not.toBe(me)
+  })
 
-	test("reshuffles the discard pile when the deck runs out", () => {
-		const base = withHand(twoPlayerGame(), [card("number", 1)], 0);
-		const g = { ...base, deck: [], discard: [card("number", 2, "x"), card("number", 3, "y")] };
-		const next = playCard(g, g.players[g.turn]!.id, "number1", rng);
-		expect(next.deck).toHaveLength(1); // 2 cards shuffled back, 1 drawn
-		expect(next.discard.map((c) => c.id)).toEqual(["number1"]); // the played card stays on the pile
-	});
+  test('a minus never drops the total below zero, a Ten sets it to 10 up or down, reverse flips', () => {
+    const cases: { played: Card; before: number; total: number; direction: number }[] = [
+      { played: card('minus', -5), before: 3, total: 0, direction: 1 },
+      { played: card('ten', 0), before: 28, total: TEN_TOTAL, direction: 1 },
+      { played: card('ten', 0), before: 3, total: TEN_TOTAL, direction: 1 },
+      { played: card('reverse', 0), before: 12, total: 12, direction: -1 },
+    ]
 
-	test(`going over ${LIMIT} costs a life and starts a new round`, () => {
-		const g = withHand(twoPlayerGame(), [card("number", 9)], 30);
-		const me = g.players[g.turn]!.id;
-		const next = playCard(g, me, "number9", rng);
-		expect(next.players.find((p) => p.id === me)!.lives).toBe(START_LIVES - 1);
-		expect(next.total).toBe(0);
-		expect(next.round).toBe(2);
-		expect(next.players[next.turn]!.id).toBe(me);
-		expect(next.lastEvent?.type).toBe("bust");
-	});
+    for (const { played, before, total, direction } of cases) {
+      const game = withHand(twoPlayerGame(), [played], before)
+      const next = playCard(game, game.players[game.turn]!.id, played.id, rng)
+      expect([played.id, next.total, next.direction]).toEqual([played.id, total, direction])
+    }
+  })
 
-	test("last player standing wins, host can reset to lobby", () => {
-		let g = withHand(twoPlayerGame(), [card("number", 9)], 30);
-		g = { ...g, players: g.players.map((p, i) => (i === g.turn ? { ...p, lives: 1 } : p)) };
-		const loser = g.players[g.turn]!.id;
-		const done = playCard(g, loser, "number9", rng);
-		expect(done.phase).toBe("finished");
-		expect(done.winnerId).not.toBe(loser);
+  test('a Swap trades hands with the next player and passes the turn to them', () => {
+    let game = threePlayerGame()
+    const swap = card('swap', 0)
+    const theirs = [card('number', 1, 'x1'), card('number', 2, 'x2'), card('number', 3, 'x3')]
+    game = withHand(game, [swap, card('number', 9, 'k1'), card('number', 8, 'k2')], 12)
+    const me = game.players[game.turn]!.id
+    const nextSeat = (game.turn + 1) % game.players.length
+    game = {
+      ...game,
+      players: game.players.map((player, i) =>
+        i === nextSeat ? { ...player, hand: theirs } : player,
+      ),
+    }
+    const drawnCard = game.deck[0]!
 
-		const lobby = resetToLobby(done, "a");
-		expect(lobby.phase).toBe("lobby");
-		expect(lobby.players.every((p) => p.lives === START_LIVES)).toBe(true);
-	});
-});
+    const after = playCard(game, me, swap.id, rng)
+    const mine = after.players.find((player) => player.id === me)!.hand.map((card) => card.id)
+    const next = after.players[nextSeat]!
 
-describe("away players", () => {
-	test("a player who left mid-game keeps the seat, then is not taken back to the lobby", () => {
-		const g = setAway(twoPlayerGame(), "b", true);
-		expect(g.players.find((p) => p.id === "b")?.away).toBe(true);
-		const done = { ...g, phase: "finished" as const };
-		expect(resetToLobby(done, "a").players.map((p) => p.id)).toEqual(["a"]);
-		expect(setAway(g, "b", false).players.find((p) => p.id === "b")?.away).toBe(false);
-	});
-});
+    expect(mine).toEqual(['x1', 'x2', 'x3'])
+    expect(next.hand.map((card) => card.id)).toEqual(['k1', 'k2', drawnCard.id])
+    expect(after.turn).toBe(nextSeat)
+    expect(after.total).toBe(12)
+    expect(after.lastEvent).toMatchObject({ type: 'played', swappedWith: next.id })
+  })
 
-describe("deal pause", () => {
-	test("holds the first turn of a round for the dealing animation, longer after a bust", () => {
-		const g = twoPlayerGame();
-		const dealing = 2 * 3 * DEAL.stepMs + DEAL.flightMs + 100;
-		expect(dealPauseMs(g)).toBe(dealing);
-		const played = playCard(withHand(g, [card("number", 1)], 0), g.players[g.turn]!.id, "number1", rng);
-		expect(dealPauseMs(played)).toBe(0);
-		const bust = playCard(withHand(g, [card("number", 9)], 30), g.players[g.turn]!.id, "number9", rng);
-		expect(dealPauseMs(bust)).toBe(DEAL.afterBustMs + dealing);
-	});
-});
+  test('after a Double the next player plays two cards in a row, then the turn moves on', () => {
+    let game = withHand(threePlayerGame(), [card('double', 0)], 5)
+    const first = game.turn
+    game = playCard(game, game.players[first]!.id, 'double0', rng)
 
-describe("move counter", () => {
-	test("counts every deal and play, and survives going back to the lobby", () => {
-		const g = withHand(twoPlayerGame(), [card("number", 9)], 30);
-		expect(g.moves).toBe(1);
-		const afterBust = playCard({ ...g, players: g.players.map((p, i) => (i === g.turn ? { ...p, lives: 1 } : p)) }, g.players[g.turn]!.id, "number9", rng);
-		expect(afterBust.moves).toBe(2);
-		expect(resetToLobby(afterBust, "a").moves).toBe(2);
-	});
-});
+    const second = game.turn
+    expect(second).not.toBe(first)
+    expect(game.playsLeft).toBe(2)
+    expect(publicView(game).playsLeft).toBe(2)
 
-describe("bot", () => {
-	test("a bot never becomes host, and host passes to a human", () => {
-		let g = addPlayer(createGame(), "bot1", "Bot", true);
-		g = addPlayer(g, "a", "Ann");
-		g = addPlayer(g, "b", "Bob");
-		expect(g.hostId).toBe("a");
-		expect(removePlayer(g, "a").hostId).toBe("b");
-	});
+    game = withHand(game, [card('number', 1, 'a1'), card('number', 2, 'a2')])
+    game = playCard(game, game.players[second]!.id, 'a1', rng)
+    expect(game.turn).toBe(second)
+    expect(game.playsLeft).toBe(1)
 
-	test("plays the biggest safe number", () => {
-		const hand = [card("number", 3), card("number", 8), card("minus", -5)];
-		expect(chooseBotCard(hand, 20)?.id).toBe("number8");
-	});
+    game = playCard(game, game.players[second]!.id, 'a2', rng)
+    expect(game.turn).not.toBe(second)
+    expect(game.playsLeft).toBe(1)
+    expect(game.total).toBe(8)
+  })
 
-	test("falls back to a safe special card, then to the smallest card", () => {
-		expect(chooseBotCard([card("number", 9), card("minus", -5)], 30)?.kind).toBe("minus");
-		expect(chooseBotCard([card("number", 9), card("number", 4)], 30)?.id).toBe("number4");
-	});
-});
+  test('a Double played while owing two plays passes both plays on and ends your own', () => {
+    let game = withHand(threePlayerGame(), [card('double', 0, 'd1')], 5)
+    game = playCard(game, game.players[game.turn]!.id, 'd1', rng)
+    const owing = game.turn
+
+    game = withHand(game, [card('double', 0, 'd2')])
+    game = playCard(game, game.players[owing]!.id, 'd2', rng)
+    expect(game.turn).not.toBe(owing)
+    expect(game.playsLeft).toBe(2)
+  })
+
+  test('busting while owing two plays deals a new round with one play', () => {
+    let game = withHand(threePlayerGame(), [card('double', 0)], 25)
+    game = playCard(game, game.players[game.turn]!.id, 'double0', rng)
+    const owing = game.players[game.turn]!.id
+
+    game = withHand(game, [card('number', 9)])
+    game = playCard(game, owing, 'number9', rng)
+    expect(game.lastEvent?.type).toBe('bust')
+    expect(game.playsLeft).toBe(1)
+  })
+
+  test('reshuffles the discard pile when the deck runs out', () => {
+    const base = withHand(twoPlayerGame(), [card('number', 1)], 0)
+    const game = { ...base, deck: [], discard: [card('number', 2, 'x'), card('number', 3, 'y')] }
+    const next = playCard(game, game.players[game.turn]!.id, 'number1', rng)
+    expect(next.deck).toHaveLength(1) // 2 cards shuffled back, 1 drawn
+    expect(next.discard.map((card) => card.id)).toEqual(['number1']) // the played card stays on the pile
+  })
+
+  test(`going over ${LIMIT} costs a life and starts a new round`, () => {
+    const game = withHand(twoPlayerGame(), [card('number', 9)], 30)
+    const me = game.players[game.turn]!.id
+    const next = playCard(game, me, 'number9', rng)
+    expect(next.players.find((player) => player.id === me)!.lives).toBe(START_LIVES - 1)
+    expect(next.total).toBe(0)
+    expect(next.round).toBe(2)
+    expect(next.players[next.turn]!.id).toBe(me)
+    expect(next.lastEvent?.type).toBe('bust')
+  })
+
+  test('last player standing wins, host can reset to lobby', () => {
+    let game = withHand(twoPlayerGame(), [card('number', 9)], 30)
+    game = {
+      ...game,
+      players: game.players.map((player, i) =>
+        i === game.turn ? { ...player, lives: 1 } : player,
+      ),
+    }
+    const loser = game.players[game.turn]!.id
+    const done = playCard(game, loser, 'number9', rng)
+    expect(done.phase).toBe('finished')
+    expect(done.winnerId).not.toBe(loser)
+
+    const lobby = resetToLobby(done, A)
+    expect(lobby.phase).toBe('lobby')
+    expect(lobby.players.every((player) => player.lives === START_LIVES)).toBe(true)
+  })
+})
+
+describe('away and VIP players', () => {
+  test("a player who left mid-game keeps the seat and isn't taken back to the lobby; only the marked one is VIP", () => {
+    const game = markAway(twoPlayerGame(), B)
+    expect(game.players.find((player) => player.id === 'b')?.away).toBe(true)
+    const done: Game = { ...game, phase: 'finished', winnerId: A }
+    expect(resetToLobby(done, A).players.map((player) => player.id)).toEqual([A])
+    expect(markBack(game, B).players.find((player) => player.id === 'b')?.away).toBe(false)
+
+    const shown = publicView(markVip(twoPlayerGame(), B)).players.map((player) => [
+      player.id,
+      player.vip,
+    ])
+    expect(shown).toEqual([
+      ['a', false],
+      ['b', true],
+    ])
+  })
+})
+
+describe('deal pause', () => {
+  test('holds the first turn of a round for the dealing animation, longer after a bust', () => {
+    const game = twoPlayerGame()
+    const dealing = 2 * 3 * DEAL.stepMs + DEAL.flightMs + 100
+    expect(dealPauseMs(game)).toBe(dealing)
+    const played = playCard(
+      withHand(game, [card('number', 1)], 0),
+      game.players[game.turn]!.id,
+      'number1',
+      rng,
+    )
+    expect(dealPauseMs(played)).toBe(0)
+    const bust = playCard(
+      withHand(game, [card('number', 9)], 30),
+      game.players[game.turn]!.id,
+      'number9',
+      rng,
+    )
+    expect(dealPauseMs(bust)).toBe(DEAL.afterBustMs + dealing)
+  })
+})
+
+describe('move counter', () => {
+  test('counts every deal and play, and survives going back to the lobby', () => {
+    const game = withHand(twoPlayerGame(), [card('number', 9)], 30)
+    expect(game.moves).toBe(1)
+    const afterBust = playCard(
+      {
+        ...game,
+        players: game.players.map((player, i) =>
+          i === game.turn ? { ...player, lives: 1 } : player,
+        ),
+      },
+      game.players[game.turn]!.id,
+      'number9',
+      rng,
+    )
+    expect(afterBust.moves).toBe(2)
+    expect(resetToLobby(afterBust, A).moves).toBe(2)
+  })
+})
+
+describe('bot', () => {
+  test('a bot never becomes host, and host passes to a human', () => {
+    let game = addPlayer(createGame(), BOT1, 'Bot', true)
+    game = addPlayer(game, A, 'Ann')
+    game = addPlayer(game, B, 'Bob')
+    expect(game.hostId).toBe(A)
+    expect(removePlayer(game, A).hostId).toBe(B)
+  })
+
+  test('plays the biggest safe number, saves the Ten and -5 for emergencies, else the smallest card', () => {
+    const cases: { hand: Card[]; total: number; picks: string }[] = [
+      {
+        hand: [card('number', 3), card('number', 8), card('minus', -5)],
+        total: 20,
+        picks: 'number8',
+      },
+      { hand: [card('number', 9), card('minus', -5)], total: 30, picks: 'minus-5' },
+      { hand: [card('number', 9), card('number', 4)], total: 30, picks: 'number4' },
+      { hand: [card('ten', 0), card('minus', -5), card('swap', 0)], total: 30, picks: 'swap0' },
+      { hand: [card('number', 9), card('ten', 0)], total: 30, picks: 'ten0' },
+    ]
+
+    for (const { hand, total, picks } of cases) {
+      expect(chooseBotCard(hand, total)?.id).toBe(picks)
+    }
+  })
+})
