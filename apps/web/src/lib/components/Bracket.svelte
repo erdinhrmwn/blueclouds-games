@@ -176,15 +176,54 @@
     size = { width: box.width, height: box.height }
   }
 
+  // When the rounds don't fit, the sideways scroller fades out at the edge that has more to see.
+  let scroller = $state<HTMLDivElement>()
+  let moreLeft = $state(false)
+  let moreRight = $state(false)
+  const EDGE_FADE = '3rem'
+  const edgeMask = $derived(
+    `linear-gradient(to right, ${moreLeft ? 'transparent' : 'black'}, black ${EDGE_FADE}, ` +
+      `black calc(100% - ${EDGE_FADE}), ${moreRight ? 'transparent' : 'black'})`,
+  )
+
+  function updateEdges() {
+    if (!scroller) {
+      return
+    }
+
+    const end = scroller.scrollWidth - scroller.clientWidth
+    moreLeft = scroller.scrollLeft > 1
+    moreRight = scroller.scrollLeft < end - 1
+  }
+
+  /** A finished bracket that doesn't fit opens scrolled to its end once, so the champion is in view. */
+  let championShown = false
+
+  function showChampion() {
+    if (championShown || !champion || !scroller) {
+      return
+    }
+
+    championShown = true
+    scroller.scrollLeft = scroller.scrollWidth
+  }
+
   $effect(() => {
-    if (!canvas) {
+    if (!canvas || !scroller) {
       return
     }
 
     void rounds
-    measure()
-    const observer = new ResizeObserver(measure)
+    const layout = () => {
+      measure()
+      showChampion()
+      updateEdges()
+    }
+
+    layout()
+    const observer = new ResizeObserver(layout)
     observer.observe(canvas)
+    observer.observe(scroller)
 
     return () => observer.disconnect()
   })
@@ -197,7 +236,7 @@
 {#snippet tableCard(table: BoardTable, round: number, startsAt: string)}
   <article
     data-table="{round}:{table.code}"
-    class="w-full rounded-xl border border-paper/12 bg-panel sm:w-56"
+    class="w-full rounded-xl border border-paper/12 bg-panel sm:w-52"
     aria-label="Table {table.code}"
   >
     <header class="flex items-baseline justify-between px-3 pt-2.5 pb-1.5">
@@ -244,7 +283,7 @@
   {#if champion}
     <div
       data-champion
-      class="flex w-full flex-col items-center rounded-2xl border-[1.5px] border-brass/70 bg-brass/14 px-5 py-4 text-center sm:w-52"
+      class="flex w-full flex-col items-center rounded-2xl border-[1.5px] border-brass/70 bg-brass/14 px-5 py-4 text-center sm:w-44"
     >
       <span class="text-xs font-semibold text-brass">Champion</span>
       <Avatar
@@ -270,9 +309,15 @@
     The bracket shows once the tables are handed out.
   </p>
 {:else}
-  <!-- Wider screens: every round side by side, scrolling sideways when there are many. -->
-  <div class="overflow-x-auto pb-2 max-sm:hidden">
-    <div bind:this={canvas} class="relative flex w-max gap-14">
+  <!-- Wider screens: every round side by side, scrolling sideways when there are many. Card widths and gaps
+       are sized so three stages and the champion (an 8-player knockout) fit the page column without scrolling. -->
+  <div
+    bind:this={scroller}
+    class="overflow-x-auto pb-2 max-sm:hidden"
+    style:mask-image={edgeMask}
+    onscroll={updateEdges}
+  >
+    <div bind:this={canvas} class="relative flex w-max gap-10">
       <svg
         class="pointer-events-none absolute inset-0"
         width={size.width}
